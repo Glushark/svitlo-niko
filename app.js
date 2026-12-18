@@ -386,10 +386,10 @@
     }
   }
 
-  function setTheme(theme) {
-    state.theme = theme;
-    document.documentElement.dataset.theme = theme;
-    document.querySelectorAll('[data-theme-choice]').forEach((button) => button.classList.toggle('is-active', button.dataset.themeChoice === theme));
+  // Светлой темы больше нет: космос всегда тёмный, поэтому тема одна.
+  function setTheme() {
+    state.theme = 'dark';
+    document.documentElement.dataset.theme = 'dark';
     save();
   }
 
@@ -406,7 +406,6 @@
     state.queueId = queue ? queue.id : (state.queueName === '2.2' ? 17 : NaN);
     save(); refresh();
   });
-  document.querySelectorAll('[data-theme-choice]').forEach((button) => button.addEventListener('click', () => setTheme(button.dataset.themeChoice)));
 
   readSaved();
   $('proxyUrlInput').value = state.proxyUrl;
