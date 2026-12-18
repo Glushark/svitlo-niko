@@ -12,17 +12,18 @@
   const FALLBACK_QUEUES = ['1.1','1.2','2.1','2.2','3.1','3.2','4.1','4.2','5.1','5.2','6.1','6.2'];
   const $ = (id) => document.getElementById(id);
   const els = {
-    select: $('queueSelect'), statusShort: $('statusShort'), statusText: $('statusText'), orb: $('statusOrb'), indicator: $('statusIndicator'),
+    select: $('queueSelect'), statusShort: $('statusShort'), statusText: $('statusText'), orb: $('statusOrb'),
     next: $('nextText'), freshness: $('freshness'), date: $('currentDate'), time: $('currentTime'),
     scheduleDate: $('scheduleDate'), list: $('scheduleList'), note: $('scheduleNote'), refresh: $('refreshButton'), toast: $('toast')
   };
-  const state = { queueName: '2.2', queueId: 17, queues: [], slots: [], updatedAt: null, refreshing: false, lastError: '', proxyUrl: DEFAULT_PROXY_URL };
+  const state = { queueName: '2.2', queueId: 17, queues: [], slots: [], updatedAt: null, refreshing: false, theme: 'system', lastError: '', proxyUrl: DEFAULT_PROXY_URL };
 
   function readSaved() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
       if (typeof saved.queueName === 'string') state.queueName = saved.queueName;
       if (Number.isFinite(saved.queueId)) state.queueId = saved.queueId;
+      if (['system','light','dark'].includes(saved.theme)) state.theme = saved.theme;
       if (typeof saved.proxyUrl === 'string' && saved.proxyUrl.trim()) state.proxyUrl = saved.proxyUrl.trim();
       if (Array.isArray(saved.slots) && saved.slots.length) state.slots = saved.slots;
       if (saved.updatedAt) state.updatedAt = saved.updatedAt;
@@ -33,7 +34,7 @@
   function save() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        queueName: state.queueName, queueId: state.queueId, proxyUrl: state.proxyUrl,
+        queueName: state.queueName, queueId: state.queueId, theme: state.theme, proxyUrl: state.proxyUrl,
         slots: state.slots, updatedAt: state.updatedAt, queues: state.queues
       }));
     } catch { /* Storage may be unavailable in private browsing. */ }
@@ -106,6 +107,17 @@
       .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   }
 
+  // Какие сутки описывает график: from — полночь по Киеву, записанная в UTC (22:00 накануне).
+  // Сдвигаем на минуту вперёд и сравниваем дату с сегодняшней по часам телефона.
+  function isForToday(schedule) {
+    if (!schedule || typeof schedule.from !== 'string') return true; // старый формат без дат
+    const start = new Date(schedule.from);
+    if (Number.isNaN(start.getTime())) return true;
+    const day = new Date(start.getTime() + 60_000);
+    const now = new Date();
+    return day.getFullYear() === now.getFullYear() && day.getMonth() === now.getMonth() && day.getDate() === now.getDate();
+  }
+
   function buildSlots(timesPayload, activePayload, queueId) {
     const times = unbox(timesPayload);
     const byId = new Map();
@@ -114,7 +126,8 @@
       if (start === null || end === null || slot.id === undefined) continue;
       byId.set(String(slot.id), { id: Number(slot.id), start, end, type: 'ON' });
     }
-    const active = unbox(activePayload);
+    // В ответе бывает несколько графиков: на сегодня и уже на завтра. Берём только сегодняшний.
+    const active = unbox(activePayload).filter((schedule) => isForToday(schedule));
     for (const schedule of active) {
       const entries = Array.isArray(schedule?.series) ? schedule.series : (schedule?.outage_queue_id !== undefined ? [schedule] : []);
       for (const entry of entries) {
@@ -148,11 +161,33 @@
     });
   }
 
-  function statusLabel(slot) {
-    const type = String(slot.type || '').toUpperCase();
-    if (type === 'OFF' || type === 'SURE_OFF') return ['СВЕТА НЕТ', 'Света нет', 'red'];
-    if (type === 'PROBABLY_ON') return ['ВОЗМОЖНОЕ ВКЛЮЧЕНИЕ', 'Возможно включение', 'yellow'];
-    if (type === 'PROBABLY_OFF') return ['ВОЗМОЖНОЕ ОТКЛЮЧЕНИЕ', 'Возможно отключение', 'yellow'];
+  function groupRunStart(slots, index, targetGroup) {
+    let start = index;
+    while (start > 0 && group(slots[start - 1].type) === targetGroup) start--;
+    return start;
+  }
+
+  // Энергетики помечают жёлтое одинаково и до отключения, и после. Смысл берём из соседей:
+  // после «света нет» — это возможное включение, перед ним — возможное отключение.
+  function yellowMeaning(slots, index) {
+    const start = groupRunStart(slots, index, 'yellow');
+    const end = groupRunEnd(slots, index, 'yellow');
+    const before = start > 0 ? group(slots[start - 1].type) : null;
+    const after = end + 1 < slots.length ? group(slots[end + 1].type) : null;
+    if (before === 'red') return 'on';
+    if (after === 'red') return 'off';
+    return String(slots[index].type || '').toUpperCase() === 'PROBABLY_ON' ? 'on' : 'off';
+  }
+
+  function statusLabel(slots, index) {
+    const slot = slots[index];
+    const color = group(slot.type);
+    if (color === 'red') return ['СВЕТА НЕТ', 'Света нет', 'red'];
+    if (color === 'yellow') {
+      return yellowMeaning(slots, index) === 'on'
+        ? ['ВОЗМОЖНОЕ ВКЛЮЧЕНИЕ', 'Возможно включение', 'yellow']
+        : ['ВОЗМОЖНОЕ ОТКЛЮЧЕНИЕ', 'Возможно отключение', 'yellow'];
+    }
     return ['СВЕТ ЕСТЬ', 'Свет есть', 'green'];
   }
 
@@ -168,21 +203,31 @@
     const nextGroup = group(slots[nextIndex].type);
     const nextEnd = groupRunEnd(slots, nextIndex, nextGroup);
     const range = rangeFor(slots, nextIndex, nextEnd);
+    const at = (index) => formatTime(slots[index].start);
+    // Что идёт сразу за жёлтым блоком (если он следующий).
+    const afterYellow = nextGroup === 'yellow' && nextEnd + 1 < slots.length ? nextEnd + 1 : -1;
+    const afterYellowGroup = afterYellow >= 0 ? group(slots[afterYellow].type) : null;
+
     if (currentGroup === 'green') {
-      if (nextGroup === 'yellow') return `Возможное отключение: ${range}`;
       if (nextGroup === 'red') return `Точное отключение: ${range}`;
-      return 'Сегодня отключений больше не планируется';
+      if (afterYellowGroup === 'red') {
+        const redEnd = groupRunEnd(slots, afterYellow, 'red');
+        return `Отключение: возможно с ${at(nextIndex)}, точно с ${at(afterYellow)} до ${formatTime(slots[redEnd].end)}`;
+      }
+      return `Возможное отключение: ${range}`;
     }
     if (currentGroup === 'red') {
-      if (nextGroup === 'yellow') return `Возможное включение: ${range}`;
       if (nextGroup === 'green') return `Точное включение: ${range}`;
-      return 'Сегодня света больше не планируется';
+      if (afterYellowGroup === 'green') return `Включение: возможно с ${at(nextIndex)}, точно с ${at(afterYellow)}`;
+      return `Возможное включение: ${range}`;
     }
-    const yellowCount = currentEnd - currentIndex + 1;
-    if (nextGroup === 'green' && yellowCount >= 2) return `Конец неопределённости: ${formatTime(slots[nextIndex].start)}`;
-    if (nextGroup === 'green') return `Возможное включение: ${range}`;
-    if (nextGroup === 'red') return `Возможное отключение: ${range}`;
-    return 'Конец неопределённости на сегодня не предвидится';
+    // Сейчас жёлтое.
+    const yellowStart = groupRunStart(slots, currentIndex, 'yellow');
+    const yellowCount = currentEnd - yellowStart + 1;
+    const afterOutage = yellowStart > 0 && group(slots[yellowStart - 1].type) === 'red';
+    if (nextGroup === 'red') return `Точное отключение: ${range}`;
+    if (afterOutage && yellowCount < 2) return `Точное включение: ${at(nextIndex)}`;
+    return `Конец неопределённости: ${at(nextIndex)}`;
   }
 
   function applyStatusColor(groupName) {
@@ -191,9 +236,6 @@
     document.documentElement.style.setProperty('--status-rgb', rgb);
     document.documentElement.style.setProperty('--status', hex);
     els.orb.dataset.status = groupName;
-    const indicator = { green: 'sun.gif', yellow: 'sun-moon.gif', red: 'moon.gif' }[groupName] || 'sun.gif';
-    const src = `assets/indicators/${indicator}`;
-    if (els.indicator.getAttribute('src') !== src) els.indicator.setAttribute('src', src);
   }
 
   function renderQueues() {
@@ -217,7 +259,7 @@
     }
     const fragment = document.createDocumentFragment();
     state.slots.forEach((slot, index) => {
-      const [label, , color] = statusLabel(slot);
+      const [label, , color] = statusLabel(state.slots, index);
       const row = document.createElement('div');
       row.className = `schedule-row ${color}${index === currentIndex ? ' current' : ''}`;
       row.setAttribute('aria-current', index === currentIndex ? 'time' : 'false');
@@ -248,7 +290,7 @@
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     let currentIndex = findCurrentIndex(state.slots, nowMinutes);
     if (currentIndex < 0) currentIndex = 0;
-    const [short, full, color] = statusLabel(state.slots[currentIndex]);
+    const [short, full, color] = statusLabel(state.slots, currentIndex);
     els.statusShort.textContent = short;
     els.statusText.textContent = full;
     els.next.textContent = nextMessage(state.slots, currentIndex);
@@ -299,6 +341,13 @@
     }
   }
 
+  function setTheme(theme) {
+    state.theme = theme;
+    document.documentElement.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-choice]').forEach((button) => button.classList.toggle('is-active', button.dataset.themeChoice === theme));
+    save();
+  }
+
   els.refresh.addEventListener('click', refresh);
   $('proxyUrlInput').value = state.proxyUrl;
   $('saveProxyButton').addEventListener('click', () => {
@@ -312,9 +361,11 @@
     state.queueId = queue ? queue.id : (state.queueName === '2.2' ? 17 : NaN);
     save(); refresh();
   });
+  document.querySelectorAll('[data-theme-choice]').forEach((button) => button.addEventListener('click', () => setTheme(button.dataset.themeChoice)));
+
   readSaved();
   $('proxyUrlInput').value = state.proxyUrl;
-  document.documentElement.dataset.theme = 'dark';
+  setTheme(state.theme);
   renderQueues();
   render();
   setInterval(render, 1000);
