@@ -12,7 +12,7 @@
   const FALLBACK_QUEUES = ['1.1','1.2','2.1','2.2','3.1','3.2','4.1','4.2','5.1','5.2','6.1','6.2'];
   const $ = (id) => document.getElementById(id);
   const els = {
-    select: $('queueSelect'), statusShort: $('statusShort'), statusText: $('statusText'), orb: $('statusOrb'),
+    select: $('queueSelect'), statusText: $('statusText'), planet: $('statusPlanet'), since: $('sinceText'), ribbon: $('dayRibbon'),
     next: $('nextText'), freshness: $('freshness'), date: $('currentDate'), time: $('currentTime'),
     scheduleDate: $('scheduleDate'), list: $('scheduleList'), note: $('scheduleNote'), refresh: $('refreshButton'), toast: $('toast')
   };
@@ -230,12 +230,22 @@
     return `Конец неопределённости: ${at(nextIndex)}`;
   }
 
+  // Твои гифки: солнце — свет есть, луна — нет, солнце с луной — неясно.
+  const PLANETS = {
+    green: ['assets/sun.webp', 'Солнце', '255,130,50'],
+    red: ['assets/moon.webp', 'Луна', '120,140,220'],
+    yellow: ['assets/sunmoon.webp', 'Солнце и луна', '255,150,70']
+  };
+
   function applyStatusColor(groupName) {
     const map = { green: ['57,255,20','#39ff14'], yellow: ['255,234,25','#ffea19'], red: ['255,7,58','#ff073a'] };
     const [rgb, hex] = map[groupName] || map.green;
     document.documentElement.style.setProperty('--status-rgb', rgb);
     document.documentElement.style.setProperty('--status', hex);
-    els.orb.dataset.status = groupName;
+    const [src, alt, glow] = PLANETS[groupName] || PLANETS.green;
+    // Меняем картинку только при смене статуса, иначе анимация начиналась бы заново каждую секунду.
+    if (els.planet.getAttribute('src') !== src) { els.planet.src = src; els.planet.alt = alt; }
+    document.documentElement.style.setProperty('--glow', glow);
   }
 
   function renderQueues() {
@@ -255,20 +265,55 @@
   function renderSchedule(nowMinutes, currentIndex) {
     if (!state.slots.length) {
       els.list.innerHTML = '<div class="empty-row">График пока недоступен</div>';
+      els.ribbon.replaceChildren();
       return;
     }
     const fragment = document.createDocumentFragment();
     state.slots.forEach((slot, index) => {
       const [label, , color] = statusLabel(state.slots, index);
+      const past = currentIndex >= 0 && index < currentIndex;
       const row = document.createElement('div');
-      row.className = `schedule-row ${color}${index === currentIndex ? ' current' : ''}`;
+      row.className = `schedule-row ${color}${index === currentIndex ? ' current' : ''}${past ? ' past' : ''}`;
       row.setAttribute('aria-current', index === currentIndex ? 'time' : 'false');
-      const time = document.createElement('span'); time.className = 'row-time'; time.textContent = rangeFor(state.slots, index, index).replace('–','–');
+      const time = document.createElement('span'); time.className = 'row-time'; time.textContent = rangeFor(state.slots, index, index);
       const text = document.createElement('span'); text.className = 'row-label'; text.textContent = label;
+      row.append(time, text);
       const dot = document.createElement('i'); dot.className = 'row-dot'; dot.setAttribute('aria-hidden','true');
-      row.append(time, text, dot); fragment.append(row);
+      row.append(dot); fragment.append(row);
     });
     els.list.replaceChildren(fragment);
+    renderRibbon(nowMinutes, currentIndex);
+  }
+
+  // Полоса «Сутки»: соседние получасовки одного цвета склеены в один отрезок, белая черта — сейчас.
+  function renderRibbon(nowMinutes, currentIndex) {
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < state.slots.length;) {
+      const color = group(state.slots[i].type);
+      const end = groupRunEnd(state.slots, i, color);
+      const minutes = (state.slots[end].end || 1440) - state.slots[i].start;
+      const seg = document.createElement('div');
+      seg.className = `seg ${color}${currentIndex >= 0 && end < currentIndex ? ' past' : ''}`;
+      seg.style.width = `${(minutes / 1440) * 100}%`;
+      fragment.append(seg);
+      i = end + 1;
+    }
+    const marker = document.createElement('div');
+    marker.className = 'now';
+    marker.style.left = `${(nowMinutes / 1440) * 100}%`;
+    fragment.append(marker);
+    els.ribbon.replaceChildren(fragment);
+  }
+
+  // «с 16:00 · ещё 1 ч 47 мин» — сколько длится текущее состояние.
+  function sinceMessage(slots, currentIndex, nowMinutes) {
+    const color = group(slots[currentIndex].type);
+    const start = groupRunStart(slots, currentIndex, color);
+    const end = groupRunEnd(slots, currentIndex, color);
+    const left = (slots[end].end || 1440) - nowMinutes;
+    const h = Math.floor(left / 60), m = left % 60;
+    const rest = `${h ? `${h} ч ` : ''}${m ? `${m} мин` : ''}`.trim() || 'меньше минуты';
+    return end === slots.length - 1 ? `с ${formatTime(slots[start].start)} · до конца дня` : `с ${formatTime(slots[start].start)} · ещё ${rest}`;
   }
 
   function render() {
@@ -280,7 +325,7 @@
       applyStatusColor(state.lastError ? 'red' : 'green');
       $('liveText').textContent = state.lastError ? 'НЕТ СВЯЗИ' : 'ЗАГРУЗКА';
       $('liveBadge').classList.toggle('offline', Boolean(state.lastError));
-      els.statusShort.textContent = state.lastError ? 'НЕТ СВЯЗИ' : 'ЗАГРУЗКА';
+      els.since.textContent = '';
       els.statusText.textContent = state.lastError ? 'Не удалось обновить' : 'Загружаю график…';
       els.next.textContent = state.lastError ? 'Проверьте подключение к интернету и доступность API.' : 'Получаю данные…';
       els.freshness.textContent = state.lastError || 'Подключение к API…';
@@ -290,9 +335,9 @@
     const nowMinutes = now.getHours() * 60 + now.getMinutes();
     let currentIndex = findCurrentIndex(state.slots, nowMinutes);
     if (currentIndex < 0) currentIndex = 0;
-    const [short, full, color] = statusLabel(state.slots, currentIndex);
-    els.statusShort.textContent = short;
+    const [, full, color] = statusLabel(state.slots, currentIndex);
     els.statusText.textContent = full;
+    els.since.textContent = sinceMessage(state.slots, currentIndex, nowMinutes);
     els.next.textContent = nextMessage(state.slots, currentIndex);
     applyStatusColor(color);
     const updated = state.updatedAt ? new Date(state.updatedAt) : null;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-theme="dark">
+<html lang="ru" data-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,45 +11,65 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="assets/sun.webp" as="image">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main class="app-shell">
     <header class="topbar">
-      <div class="brand-mark" aria-hidden="true">✦</div>
-      <div class="brand-copy"><span class="eyebrow">НИКОЛАЕВ · ГРАФИК ОТКЛЮЧЕНИЙ</span><h1>Статус света</h1></div>
-      <button id="refreshButton" class="icon-button" aria-label="Обновить график" title="Обновить">↻</button>
+      <div class="brand-copy"><span class="eyebrow">НИКОЛАЕВ · ГПВ</span><h1>Свет Нико</h1></div>
+      <label class="select-wrap"><span class="sr-only">Очередь</span><select id="queueSelect" aria-label="Выбрать очередь"><option value="2.2">Очередь 2.2</option></select><span class="select-chevron">⌄</span></label>
+      <button id="refreshButton" class="icon-button" aria-label="Обновить график" title="Обновить">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </header>
 
-    <section class="queue-card panel" aria-label="Выбор очереди">
-      <div><span class="eyebrow">МОЯ ОЧЕРЕДЬ</span><p class="queue-help">Выберите свою группу</p></div>
-      <label class="select-wrap"><span class="sr-only">Очередь</span><select id="queueSelect" aria-label="Выбрать очередь"><option value="2.2">Очередь 2.2</option></select><span class="select-chevron">⌄</span></label>
-    </section>
-
+    <div class="side">
     <section class="status-card panel" aria-live="polite">
-      <div class="status-topline"><span id="statusPill" class="status-pill"><i></i><span id="statusShort">ЗАГРУЗКА</span></span><span id="liveBadge" class="live-badge"><i></i><span id="liveText">LIVE</span></span></div>
-      <div class="status-orb" id="statusOrb" data-status="green" aria-hidden="true"><img id="statusIndicator" src="assets/indicators/sun.gif" alt=""></div>
-      <p id="statusText" class="status-text">Загружаю график…</p>
-      <div class="now-line"><span id="currentDate">—</span><b></b><span id="currentTime">—</span></div>
-      <div class="next-box"><span class="eyebrow">БЛИЖАЙШЕЕ ИЗМЕНЕНИЕ</span><strong id="nextText">Получаю данные…</strong></div>
+      <div class="status-glow" aria-hidden="true"></div>
+      <img id="statusPlanet" class="planet" src="assets/sun.webp" alt="" width="400" height="400">
+      <div class="status-eyebrow">
+        <span id="liveBadge" class="live-badge"><i></i><span id="liveText">LIVE</span></span>
+        <span class="now-line"><span id="currentDate">—</span><b></b><span id="currentTime">—</span></span>
+      </div>
+      <h2 id="statusText" class="status-text">Загружаю график…</h2>
+      <p id="sinceText" class="since-text"></p>
+      <div class="next-box"><span class="eyebrow">ДАЛЬШЕ</span><strong id="nextText">Получаю данные…</strong></div>
       <div id="freshness" class="freshness">Подключение к API…</div>
     </section>
 
-    <section class="schedule-card panel">
-      <div class="section-heading"><div><span class="eyebrow">ПОЛНЫЙ ГРАФИК</span><h2>Сегодня</h2></div><span id="scheduleDate" class="date-chip">—</span></div>
-      <div id="scheduleList" class="schedule-list" aria-live="polite"><div class="loading-row">Загружаю интервалы…</div></div>
-      <p id="scheduleNote" class="schedule-note"></p>
-    </section>
-
-    <section class="source-card panel">
-      <details>
+    <section class="settings-card panel">
+      <h2>Тема</h2>
+      <div class="theme-switch" role="group" aria-label="Тема приложения">
+        <button data-theme-choice="system" class="theme-choice is-active">Система</button>
+        <button data-theme-choice="light" class="theme-choice">Светлая</button>
+        <button data-theme-choice="dark" class="theme-choice">Тёмная</button>
+      </div>
+      <details class="source">
         <summary>Настройка подключения API</summary>
         <p>Адрес Worker уже настроен автоматически. Меняй его только если адрес прокси изменится.</p>
         <label class="source-label" for="proxyUrlInput">Адрес прокси</label>
         <div class="source-row"><input id="proxyUrlInput" type="url" inputmode="url" placeholder="https://имя.аккаунт.workers.dev" autocomplete="url"><button id="saveProxyButton" type="button">Сохранить</button></div>
-        <small>Обычно это поле менять не нужно.</small>
       </details>
     </section>
+    </div>
+
+    <section class="day-card panel">
+      <div class="section-heading">
+        <h2>Сутки</h2>
+        <div class="legend"><span class="lg green">есть</span><span class="lg yellow">возможно</span><span class="lg red">нет</span></div>
+      </div>
+      <div id="dayRibbon" class="day-ribbon" aria-hidden="true"></div>
+      <div class="ribbon-hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    </section>
+
+    <section class="schedule-card panel">
+      <div class="section-heading"><h2>График</h2><span id="scheduleDate" class="date-chip">—</span></div>
+      <div id="scheduleList" class="schedule-list" aria-live="polite"><div class="loading-row">Загружаю интервалы…</div></div>
+      <p id="scheduleNote" class="schedule-note"></p>
+    </section>
+
+    </div>
     <footer><span>Данные: off.energy.mk.ua</span><span id="footerUpdated">Автообновление · 1 мин</span></footer>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
