@@ -212,13 +212,13 @@
       if (nextGroup === 'red') return `Точное отключение: ${range}`;
       if (afterYellowGroup === 'red') {
         const redEnd = groupRunEnd(slots, afterYellow, 'red');
-        return `Отключение: возможно с ${at(nextIndex)}, точно с ${at(afterYellow)} до ${formatTime(slots[redEnd].end)}`;
+        return `Отключение: возможно с\u00a0${at(nextIndex)}, точно с\u00a0${at(afterYellow)} до\u00a0${formatTime(slots[redEnd].end)}`;
       }
       return `Возможное отключение: ${range}`;
     }
     if (currentGroup === 'red') {
       if (nextGroup === 'green') return `Точное включение: ${range}`;
-      if (afterYellowGroup === 'green') return `Включение: возможно с ${at(nextIndex)}, точно с ${at(afterYellow)}`;
+      if (afterYellowGroup === 'green') return `Включение: возможно с\u00a0${at(nextIndex)}, точно с\u00a0${at(afterYellow)}`;
       return `Возможное включение: ${range}`;
     }
     // Сейчас жёлтое.
