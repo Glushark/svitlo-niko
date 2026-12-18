@@ -34,7 +34,18 @@ html {
     radial-gradient(ellipse at 0 74%, rgba(49,31,109,.18), transparent 40%);
   background-attachment: fixed;
 }
-body { margin: 0; min-height: 100vh; padding: calc(env(safe-area-inset-top) + 16px) 14px calc(env(safe-area-inset-bottom) + 24px); color: var(--text); }
+/* Твои анимированные звёзды и туманность — как было (видеофон добавляет space-background.js). */
+html::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .32;
+  background-image: radial-gradient(1px 1px at 12% 19%, #e6caff 98%, transparent),
+    radial-gradient(1px 1px at 81% 28%, #f5b9ff 98%, transparent),
+    radial-gradient(1px 1px at 63% 74%, #b9a4ff 98%, transparent),
+    radial-gradient(1px 1px at 28% 84%, #fff 98%, transparent),
+    radial-gradient(1px 1px at 94% 91%, #d1a8ff 98%, transparent);
+  background-size: 100% 100%; animation: starDrift 72s linear infinite, starTwinkle 8s ease-in-out infinite alternate;
+}
+html::after { content:""; position:fixed; inset:-22%; z-index:0; pointer-events:none; opacity:.43; filter:blur(40px); background:radial-gradient(ellipse at 30% 38%,rgba(115,49,190,.23),transparent 39%),radial-gradient(ellipse at 68% 56%,rgba(214,39,177,.17),transparent 36%),radial-gradient(ellipse at 48% 75%,rgba(63,42,158,.18),transparent 42%); animation:nebulaDrift 38s ease-in-out infinite alternate; }
+body { position: relative; z-index: 1; margin: 0; min-height: 100vh; padding: calc(env(safe-area-inset-top) + 16px) 14px calc(env(safe-area-inset-bottom) + 24px); color: var(--text); }
 button, input, select { font: inherit; }
 h1, h2 { margin: 0; font-family: Unbounded, Manrope, sans-serif; letter-spacing: -.02em; }
 .app-shell { width: min(100%, 560px); margin: auto; display: flex; flex-direction: column; gap: 14px; }
@@ -130,6 +141,9 @@ footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wra
 @keyframes breathe { from { transform: scale(.94); opacity: .75; } to { transform: scale(1.04); opacity: 1; } }
 @keyframes liveBlink { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes nebulaDrift { 0% { transform:translate3d(-2%,1%,0) scale(.96) rotate(-2deg); } 50% { transform:translate3d(2%,-1%,0) scale(1.04) rotate(2deg); } 100% { transform:translate3d(-1%,-2%,0) scale(1) rotate(-1deg); } }
+@keyframes starDrift { from { transform:translate3d(0,0,0); } to { transform:translate3d(-1.5%,1%,0); } }
+@keyframes starTwinkle { from { opacity:.2; } to { opacity:.42; } }
 
 
 /* Фон у сайта всегда тёмный (видеокосмос), поэтому шапка и подвал светлые в любой теме. */
